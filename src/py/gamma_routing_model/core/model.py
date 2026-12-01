@@ -76,10 +76,14 @@ class Model(object):
         # ~ try:
         self._routing_setup = Mod_Gamma_Routing_Setup.type_routing_setup()
         self._routing_mesh = Mod_Gamma_Routing_Mesh.type_routing_mesh()
-        self._routing_parameters = Mod_Gamma_Routing_Parameters.type_routing_parameter()
+        self._routing_parameters = (
+            Mod_Gamma_Routing_Parameters.type_routing_parameter()
+        )
         self._routing_states = Mod_Gamma_Routing_States.type_routing_states()
         self._routing_memory = Mod_Gamma_Routing_Memory.type_routing_memory()
-        self._routing_results = Mod_Gamma_Routing_Results.type_routing_results()
+        self._routing_results = (
+            Mod_Gamma_Routing_Results.type_routing_results()
+        )
 
         # ~ except:
         # ~ print("failed")
@@ -184,7 +188,9 @@ class Model(object):
 
     def routing_parameters_init(self, **kwargs):
 
-        self.routing_parameters = Mod_Gamma_Routing_Parameters.type_routing_parameter()
+        self.routing_parameters = (
+            Mod_Gamma_Routing_Parameters.type_routing_parameter()
+        )
 
         Mod_Gamma_Routing_Parameters.routing_parameter_self_initialisation(
             self.routing_parameters, self.routing_setup, self.routing_mesh
@@ -240,13 +246,12 @@ class Model(object):
             self.routing_parameters, self.routing_setup, self.routing_mesh
         )
 
-        self.routing_states_init()
-
         if self.routing_setup.varying_spread == 0 and update_sc:
             print(
-                "warning ! varying_spread == 0 and sc coefficient has changed. Routing_memory is reallocated."
+                "warning ! varying_spread == 0 and sc coefficient has changed. Routing_states is reinitialiszed and Routing_memory is reallocated."
             )
             self.routing_memory_init()
+            self.routing_states_init()
 
     def routing_parameters_normalized_change(self, **kwargs):
 
@@ -269,12 +274,11 @@ class Model(object):
             self.routing_parameters, self.routing_setup, self.routing_mesh
         )
 
-        self.routing_states_init()
-
         if self.routing_setup.varying_spread == 0 and update_sc:
             print(
-                "warning ! varying_spread == 0 and sc coefficient has changed. Routing_memory is reallocated."
+                "warning ! varying_spread == 0 and sc coefficient has changed. Routing_states is reinitialiszed Routing_memory is reallocated."
             )
+            self.routing_states_init()
             self.routing_memory_init()
 
     def routing_states_init(self):
@@ -328,7 +332,13 @@ class Model(object):
             self.routing_mesh, ncontrol, nodes
         )
 
-    def run(self, inflows, dt_inflows=None, states_init=True, routing_memory_init=False):
+    def run(
+        self,
+        inflows,
+        dt_inflows=None,
+        states_init=True,
+        routing_memory_init=False,
+    ):
 
         # first check if we need to force states_init
         if self.routing_setup.varying_spread == 1:
@@ -336,7 +346,8 @@ class Model(object):
             max_sc = self.routing_setup.sc_bnd[1]
 
             nb_spreads = (
-                int(max_sc / self.routing_setup.spreading_discretization_step) + 1
+                int(max_sc / self.routing_setup.spreading_discretization_step)
+                + 1
             )
 
         else:
@@ -381,9 +392,9 @@ class Model(object):
             self.routing_setup.dt_inflows = dt_inflows
         self.routing_setup.npdt_inflows = inflows.shape[0]
 
-        if (self.routing_setup.npdt_inflows * self.routing_setup.dt_inflows) != (
-            self.routing_setup.npdt * self.routing_setup.dt
-        ):
+        if (
+            self.routing_setup.npdt_inflows * self.routing_setup.dt_inflows
+        ) != (self.routing_setup.npdt * self.routing_setup.dt):
             raise ValueError(
                 f"""Incompatible dimension 1 (npdt) of array inflows
                 ( npdt_inflows*dt_inflows != npdt*dt) :
@@ -410,7 +421,11 @@ class Model(object):
         )
 
     def f90calibration(
-        self, inflows, observations, states_init=True, routing_memory_init=False
+        self,
+        inflows,
+        observations,
+        states_init=True,
+        routing_memory_init=False,
     ):
 
         # first initialise states
@@ -446,7 +461,11 @@ class Model(object):
         )
 
     def calibration_inflows(
-        self, inflows, observations, states_init=True, routing_memory_init=False
+        self,
+        inflows,
+        observations,
+        states_init=True,
+        routing_memory_init=False,
     ):
 
         # first initialise states
@@ -500,7 +519,11 @@ class Model(object):
         return res
 
     def calibration_parameters(
-        self, inflows, observations, states_init=True, routing_memory_init=False
+        self,
+        inflows,
+        observations,
+        states_init=True,
+        routing_memory_init=False,
     ):
 
         X = np.concatenate(
@@ -656,9 +679,13 @@ class Model(object):
         copy.routing_setup = Mod_Gamma_Routing_Setup.routing_setup_copy(
             self.routing_setup
         )
-        copy.routing_mesh = Mod_Gamma_Routing_Mesh.routing_mesh_copy(self.routing_mesh)
-        copy.routing_parameters = Mod_Gamma_Routing_Parameters.routing_parameter_copy(
-            self.routing_parameters
+        copy.routing_mesh = Mod_Gamma_Routing_Mesh.routing_mesh_copy(
+            self.routing_mesh
+        )
+        copy.routing_parameters = (
+            Mod_Gamma_Routing_Parameters.routing_parameter_copy(
+                self.routing_parameters
+            )
         )
         copy.routing_states = Mod_Gamma_Routing_States.routing_states_copy(
             self.routing_states

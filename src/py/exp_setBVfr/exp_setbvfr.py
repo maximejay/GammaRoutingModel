@@ -76,6 +76,7 @@ bounds = {
     "sc": [0.5, 5],
 }
 
+# global var
 working_path = "/home/maxime/DEV/GammaRoutingModel/src/py/exp_setBVfr/"
 path_gamma_hdf5 = os.path.join(working_path, "Gamma_hdf5")
 os.makedirs(path_gamma_hdf5, exist_ok=True)
@@ -315,7 +316,7 @@ def optimize_smash_gamma_model(
     model = getattr(sbc, f"{catchment}_Gamma_optimize_{scenario_key}")
 
     model.mymesh.mesh = pyhdf5_handler.read_hdf5file_as_dict(
-        f"{working_path}/mesh/mesh_{catchment}.hdf5"
+        f"{working_path}/mesh/mesh_{catchment}.hdf5", location="./mesh"
     )
     # model.generate_mesh()
 
@@ -377,7 +378,7 @@ def optimize_smash_gamma_model(
             model_gamma,
             control_parameters_list=scenario[scenario_key]["control_vector"],
             bounds=new_bounds,
-            maxiter=30,
+            maxiter=10,
             optim_type="uniform",
         )
     )

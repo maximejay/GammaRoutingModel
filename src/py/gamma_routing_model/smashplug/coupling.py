@@ -11,6 +11,7 @@ import gamma_routing_model as gamma
 import numpy as np
 import scipy
 import copy
+import os
 
 from gamma_routing_model.libfgamma import (
     Mod_Gamma_Routing_Setup,
@@ -780,6 +781,7 @@ def GetUniformModelParameters(
         "boundaries": boundaries,
         "bounds": bounds,
         "mapping": "uniform",
+        "iteration": 0,
     }
 
     return control_vector
@@ -909,6 +911,7 @@ def VectorizeModelParameters(
         "boundaries": boundaries,
         "bounds": bounds,
         "mapping": "distributed",
+        "iteration": 0,
     }
 
     return control_vector
@@ -1286,6 +1289,18 @@ def ComputeCost(
     )
     print("-------------------------------------------------------------")
 
+    if not os.path.exists("minimisation_cost.txt"):
+        with open("minimisation_cost.txt", "a") as f:
+            f.write("Iter Catchment J J0 Jreg\n")
+
+    with open("minimisation_cost.txt", "a") as f:
+        f.write(
+            f"{control_vector['iteration']} "
+            + smash_model.mesh.code[0]
+            + f" {model_gamma.routing_results.costs[0]}  {model_gamma.routing_results.costs[1]}  {model_gamma.routing_setup.ponderation_regul*model_gamma.routing_results.costs[2]}"
+            "\n"
+        )
+
     # Store cost during the minimization
     if "cost" in control_vector:
         control_vector["cost"] = np.concatenate(
@@ -1313,6 +1328,8 @@ def ComputeCost(
             ],
             ndmin=2,
         )
+
+    control_vector["iteration"] = control_vector["iteration"] + 1
 
     return cost
 
@@ -1360,6 +1377,18 @@ def ComputeCostAndGradients(
     )
     print("-------------------------------------------------------------")
 
+    if not os.path.exists("minimisation_cost.txt"):
+        with open("minimisation_cost.txt", "a") as f:
+            f.write("Iter Catchment J J0 Jreg\n")
+
+    with open("minimisation_cost.txt", "a") as f:
+        f.write(
+            f"{control_vector['iteration']} "
+            + smash_model.mesh.code[0]
+            + f" {model_gamma.routing_results.costs[0]}  {model_gamma.routing_results.costs[1]}  {model_gamma.routing_setup.ponderation_regul*model_gamma.routing_results.costs[2]}"
+            "\n"
+        )
+
     # Store cost during the minimization
     if "cost" in control_vector:
         control_vector["cost"] = np.concatenate(
@@ -1395,6 +1424,8 @@ def ComputeCostAndGradients(
         inflows_transpose,
         observations,
     )
+
+    control_vector["iteration"] = control_vector["iteration"] + 1
 
     return cost, gradient
 
