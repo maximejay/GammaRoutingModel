@@ -142,6 +142,7 @@ def multiplot_parameters(
                     hc,
                     sbcontainer.mysmashmodel.smash,
                 )
+
                 mean = round(np.mean(hc), 2)
                 var = round(np.var(hc), 2)
             elif p == "Sp":
@@ -150,6 +151,7 @@ def multiplot_parameters(
                     sc,
                     sbcontainer.mysmashmodel.smash,
                 )
+
                 mean = round(np.mean(sc), 2)
                 var = round(np.var(sc), 2)
             else:
