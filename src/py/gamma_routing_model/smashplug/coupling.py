@@ -37,6 +37,44 @@ from gamma_routing_model.libfgamma import (
 # ~ Contact: maxime.jay.allemand@hydris-hydrologie.fr
 
 
+class Routing_Result:
+    def __init__(self):
+        pass
+
+
+class SaveGamma:
+
+    def __init__(self, model_gamma):
+        self.routing_mesh = model_gamma.routing_mesh
+        self.routing_setup = model_gamma.routing_setup
+        self.routing_parameters = model_gamma.routing_parameters
+        self.routing_results = Routing_Result()
+
+        self.routing_results.discharges = np.zeros(
+            shape=(
+                len(model_gamma.routing_mesh.gauge_nodes),
+                model_gamma.routing_setup.npdt,
+            )
+        )
+        self.routing_results.velocities = np.zeros(
+            shape=(
+                len(model_gamma.routing_mesh.gauge_nodes),
+                model_gamma.routing_setup.npdt,
+            )
+        )
+        for i in range(len(model_gamma.routing_mesh.gauge_nodes)):
+            self.routing_results.discharges[i, :] = (
+                model_gamma.routing_results.discharges[
+                    :, model_gamma.routing_mesh.gauge_nodes[i] - 1
+                ]
+            )
+            self.routing_results.velocities[i, :] = (
+                model_gamma.routing_results.velocities[
+                    :, model_gamma.routing_mesh.gauge_nodes[i] - 1
+                ]
+            )
+
+
 def MatrixCoordsToVectorIndexes(row, col, ncol):
     # Convert Matrix coordinates (row,col) to a vector of indexes
     # if row, col are scalars, it return a scalar
