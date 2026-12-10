@@ -12,6 +12,7 @@ import numpy as np
 import scipy
 import copy
 import os
+import datetime
 
 from gamma_routing_model.libfgamma import (
     Mod_Gamma_Routing_Setup,
@@ -1569,6 +1570,7 @@ def OptimizeCoupledModel(
     maxfun=20,
     tol=None,
     inplace=False,
+    mapping="distributed",
     optim_type="local",
     local_optimizer="L-BFGS-B",
 ):
@@ -1597,7 +1599,7 @@ def OptimizeCoupledModel(
             f"Observations vectors has not the same shape ({observations.shape}) than the outputs discharges of Gamma ({optimized_gamma.routing_results.discharges.shape})"
         )
 
-    if optim_type == "uniform":
+    if mapping == "uniform":
 
         ControlVector = gamma.smashplug.GetUniformModelParameters(
             smash_model,
@@ -1621,7 +1623,7 @@ def OptimizeCoupledModel(
         bounds[:, 0] = 0.0
         bounds[:, 1] = 1.0
 
-    if optim_type == "local":
+    if mapping == "distributed" and optim_type == "local":
 
         res = scipy.optimize.minimize(
             gamma.smashplug.ComputeCostAndGradients,
@@ -1644,7 +1646,7 @@ def OptimizeCoupledModel(
             },
         )
 
-    elif optim_type == "global":
+    elif mapping == "distributed" and optim_type == "global":
 
         res = scipy.optimize.shgo(
             gamma.smashplug.ComputeCostAndGradients,
@@ -1665,7 +1667,7 @@ def OptimizeCoupledModel(
             sampling_method="simplicial",  # "halton | sobol | simplicial"
         )
 
-    elif optim_type == "uniform":
+    elif mapping == "uniform":
 
         res = scipy.optimize.minimize(
             gamma.smashplug.ComputeCost,
@@ -1691,7 +1693,7 @@ def OptimizeCoupledModel(
     # set the optimal parameter to the Smash and Gamma Model
     ControlVector["X"] = new_parameters
 
-    if optim_type == "uniform":
+    if mapping == "uniform":
         gamma.smashplug.SetUniformModelParameters(
             ControlVector, optimized_smash, optimized_gamma
         )
@@ -1879,3 +1881,249 @@ def run_backward_djdx(X, model_smash, model_gamma, observations, bounds):
 
     print(f"cost=", np.float64(cost))
     return np.float64(cost), np.array(gradients, dtype="float64")
+
+
+# Manque la normalisation des paramètre ??? en log ? entre 0 et 1 ?
+def sbs_optimize(
+    input_smash_model=None,
+    input_model_gamma=None,
+    control_parameters_list=["cp", "hc", "sc"],
+    observations=None,
+    maxiter=10,
+    bounds={
+        "cp": [0.1, 1000.0],
+        "hc": [0.5, 10],
+        "sc": [1.0, 3.0],
+    },
+):
+
+    smash_model = input_smash_model.copy()
+    model_gamma = input_model_gamma.copy()
+
+    if observations is None:
+        observations = gamma.smashplug.SmashDataVectorsToGrid(
+            smash_model.response_data.q,
+            model_gamma,
+            smash_dt=smash_model.setup.dt,
+        )
+
+    if observations.shape != model_gamma.routing_results.discharges.shape:
+        raise ValueError(
+            f"Observations vectors has not the same shape ({observations.shape}) than the outputs discharges of Gamma ({model_gamma.routing_results.discharges.shape})"
+        )
+
+    ControlVector = gamma.smashplug.GetUniformModelParameters(
+        smash_model,
+        model_gamma,
+        control_parameters_list=control_parameters_list,
+        bounds=bounds,
+    )
+
+    n = len(ControlVector["X"])
+
+    sdx = np.zeros(n)
+
+    y_wa = ControlVector["X"]
+    z_wa = np.copy(y_wa)
+
+    # % Set np.inf values for unbounded/semi-unbounded controls
+    l_wa = ControlVector["boundaries"][:, 0]
+    u_wa = ControlVector["boundaries"][:, 1]
+
+    gx = gamma.smashplug.ComputeCost(
+        y_wa, ControlVector, smash_model, model_gamma, observations
+    )
+
+    ga = gx
+    clg = 0.7 ** (1 / n)
+    ddx = 0.64
+    dxn = ddx
+    ia = iaa = iam = -1
+    jfa = jfaa = 0
+    nfg = 1
+
+    message = "STOP: TOTAL NO. of ITERATIONS REACHED LIMIT"
+
+    print(
+        f"{' ' * 4}At iterate {0:>5}    nfg = {nfg:>5}    J = {gx:>.5e}    ddx = {ddx:>4.2f}"
+    )
+
+    for iter in range(1, maxiter * n + 1):
+        dxn = min(dxn, ddx)
+        if ddx > 2:
+            ddx = dxn
+
+        for i in range(n):
+            x_wa = np.copy(y_wa)
+
+            for j in range(1, 3):
+                jf = 2 * j - 3
+                if i == iaa and jf == -jfaa:
+                    continue
+                if y_wa[i] <= l_wa[i] and jf < 0:
+                    continue
+                if y_wa[i] >= u_wa[i] and jf > 0:
+                    continue
+
+                x_wa[i] = y_wa[i] + jf * ddx
+                x_wa[i] = max(min(x_wa[i], u_wa[i]), l_wa[i])
+
+                ControlVector["X"] = x_wa
+
+                # run
+                cost = gamma.smashplug.ComputeCost(
+                    x_wa,
+                    ControlVector,
+                    smash_model,
+                    model_gamma,
+                    observations,
+                )
+
+                nfg += 1
+
+                if cost < gx:
+                    z_wa = np.copy(x_wa)
+                    gx = cost
+                    ia = i
+                    jfa = jf
+
+        iaa = ia
+        jfaa = jfa
+
+        if ia > -1:
+            y_wa = np.copy(z_wa)
+
+            sdx *= clg
+            sdx[ia] = (1.0 - clg) * jfa * ddx + clg * sdx[ia]
+
+            iam += 1
+
+            if iam + 1 > 2 * n:
+                ddx *= 2
+                iam = 0
+
+            if gx < ga - 2:
+                ga = gx
+        else:
+            ddx /= 2
+            iam = -1
+
+        if iter > 4 * n:
+            for i in range(n):
+                x_wa[i] = y_wa[i] + sdx[i]
+                x_wa[i] = max(min(x_wa[i], u_wa[i]), l_wa[i])
+
+            ControlVector["X"] = x_wa
+
+            cost = gamma.smashplug.ComputeCost(
+                x_wa, ControlVector, smash_model, model_gamma, observations
+            )
+
+            nfg += 1
+
+            if cost < gx:
+                gx = cost
+                jfaa = 0
+                y_wa = np.copy(x_wa)
+                z_wa = np.copy(x_wa)
+
+                if gx < ga - 2:
+                    ga = gx
+
+        ia = -1
+
+        converged = ddx < 0.01
+
+        if (iter % n == 0) or converged:
+            iteration = iter // n + (iter % n > 0)
+
+            print(
+                f"{' ' * 4}At iterate {iteration:>5}    nfg = {nfg:>5}    J = {gx:>.5e}    "
+                f"ddx = {ddx:>4.2f}"
+            )
+
+        if converged:
+            message = "CONVERGENCE: DDX < 0.01"
+            break
+
+    ControlVector["X"] = z_wa
+
+    gamma.smashplug.SetUniformModelParameters(
+        ControlVector, smash_model, model_gamma
+    )
+
+    # Run the direct coupled model Gamma o Smash-model_gamma
+    gamma.smashplug.RunCoupledModel(smash_model, model_gamma)
+
+    return (ControlVector, smash_model, model_gamma)
+
+
+# calibrate smash with nelder-mead
+def calibration_uniform_smash(
+    model_smash_bck,
+    control=["cp", "ct", "llr"],
+    bounds=None,
+    states_init=True,
+    routing_memory_init=False,
+    warmup=None,
+    maxiter=10,
+):
+
+    def smash_cost(X, control, model, state, start_eval):
+        if start_eval is None:
+            start_eval = model.setup.start_time
+
+        for i, ctrl in enumerate(control):
+            model.set_rr_parameters(ctrl, X[i])
+
+        model.forward_run()
+
+        crit = smash.evaluation(
+            model,
+            metric="nse",
+            start_eval=start_eval,
+            end_eval=model.setup.end_time,
+        )
+        cost = 1.0 - crit[0, 0]
+        print(f"At iteration {state['iter']}, J0={cost}")
+        state.update({"iter": state["iter"] + 1})
+        return cost
+
+    model_smash = model_smash_bck.copy()
+
+    X = np.zeros((len(control)))
+    for i, ctrl in enumerate(control):
+        X[i] = np.mean(
+            model_smash.get_rr_parameters(ctrl),
+            where=np.bool(model_smash.mesh.active_cell),
+        )
+
+    scipy_bounds = []
+    for key, value in bounds.items():
+        if key in control:
+            scipy_bounds.append(value)
+
+    start_eval = (
+        datetime.datetime.fromisoformat(model_smash.setup.start_time)
+        + datetime.timedelta(days=warmup)
+    ).strftime("%Y-%m-%d %H:%M")
+
+    state = {"iter": 0}
+    res = scipy.optimize.minimize(
+        smash_cost,
+        X,
+        args=(control, model_smash, state, start_eval),
+        method="Nelder-Mead",
+        bounds=scipy_bounds,
+        options={
+            "disp": True,
+            "maxiter": maxiter,
+        },
+    )
+
+    for i, ctrl in enumerate(control):
+        model_smash.set_rr_parameters(ctrl, res.x[i])
+
+    model_smash.forward_run()
+
+    return model_smash

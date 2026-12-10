@@ -32,7 +32,8 @@ catchment = args.catchment
 scenario_key = args.scenario_key
 
 scenario_key = "s1"
-
+catchment = "A1160030"
+mode = "smash_gamma"
 
 # Optimizer : SLSQP ?? au lieu de LBGSFB ?
 
@@ -73,7 +74,7 @@ bounds = {
     "ct": [1, 1000],
     "llr": [1, 200],
     "hc": [0.3, 5],
-    "sc": [0.5, 5],
+    "sc": [1.0, 5],
 }
 
 # global var
@@ -101,7 +102,7 @@ warmup_time = 30
 
 
 gamma_settings = {
-    "vmin": 0.1,
+    "vmin": 0.5,
     "vmax": 10.0,
     "mode_discretization_step": 0.1,
     "spreading_discretization_step": 0.1,
@@ -144,7 +145,7 @@ def init_models(
     model = getattr(sbc, f"{catchment}_init")
 
     model.mymesh.mesh = pyhdf5_handler.read_hdf5file_as_dict(
-        f"{working_path}/mesh/mesh_{catchment}.hdf5"
+        f"{working_path}/mesh/mesh_{catchment}.hdf5", location="./mesh"
     )
 
     model.mysetup.setup_file = "setup_local_gr4_dt3600.yaml"
@@ -173,9 +174,26 @@ def init_models(
     sbc.copymodeldata(
         f"{catchment}_init", f"{catchment}_Gamma_init"
     )  # copy the data
-    model.forward_run()  # run anc copy warming states
+    # reset warmup (require routing_module=zero)
+    model.warmup_model.smash = None
+    model.forward_run(warmup=warmup_time)  # run and copy warming states
 
-    # configure the Gamma model
+    # configure the Gamma model for warmup
+    model_gamma_warmup = gamma.smashplug.ConfigureGammaWithSmash(
+        model.warmup_model.smash, dt=gamma_dt, **gamma_settings
+    )
+
+    # Set parameter
+    model_gamma_warmup.routing_parameters_change(
+        hc=1.0,
+        sc=2.0,
+    )
+
+    gamma.smashplug.RunCoupledModel(
+        model.warmup_model.smash, model_gamma_warmup
+    )
+
+    # configure the Gamma model for simulation time
     model_gamma = gamma.smashplug.ConfigureGammaWithSmash(
         model.mysmashmodel.smash, dt=gamma_dt, **gamma_settings
     )
@@ -184,6 +202,17 @@ def init_models(
     model_gamma.routing_parameters_change(
         hc=1.0,
         sc=2.0,
+    )
+
+    # set warmup states
+    model_gamma.routing_memory.remainder_init = (
+        model_gamma_warmup.routing_memory.remainder
+    )
+    model_gamma.routing_memory.states_init = (
+        model_gamma_warmup.routing_memory.states
+    )
+    model.mysmashmodel.smash.rr_initial_states = (
+        model.warmup_model.smash.rr_final_states.copy()
     )
 
     gamma.smashplug.RunCoupledModel(model.mysmashmodel.smash, model_gamma)
@@ -198,6 +227,40 @@ def init_models(
             "figname": f"{working_path}/figures/mesh_{catchment}.pdf"
         }
     )
+
+
+# class Routing_Result:
+#     def __init__(self):
+#         pass
+
+
+# class SaveGamma:
+
+#     def __init__(self, model_gamma):
+#         self.routing_mesh = model_gamma.routing_mesh
+#         self.routing_setup = model_gamma.routing_setup
+#         self.routing_parameters = model_gamma.routing_parameters
+#         self.routing_results = Routing_Result()
+
+#         self.routing_results.discharges = np.zeros(
+#             shape=(
+#                 len(model_gamma.routing_mesh.gauge_nodes),
+#                 model_gamma.routing_setup.npdt,
+#             )
+#         )
+#         self.routing_results.velocities = np.zeros(
+#             shape=(
+#                 len(model_gamma.routing_mesh.gauge_nodes),
+#                 model_gamma.routing_setup.npdt,
+#             )
+#         )
+#         for i in range(len(model_gamma.routing_mesh.gauge_nodes)):
+#             self.routing_results.discharges[i, :] = model_gamma.routing_results.discharges[
+#                 :, model_gamma.routing_mesh.gauge_nodes[i] - 1
+#             ]
+#             self.routing_results.velocities[i, :] = model_gamma.routing_results.velocities[
+#                 :, model_gamma.routing_mesh.gauge_nodes[i] - 1
+#             ]
 
 
 # sbc2 = sb.SmashBox()
@@ -225,7 +288,7 @@ def optimize_smash_model(
     model = getattr(sbc, f"{catchment}_calibrated_{scenario_key}")
 
     model.mymesh.mesh = pyhdf5_handler.read_hdf5file_as_dict(
-        f"{working_path}/mesh/mesh_{catchment}.hdf5"
+        f"{working_path}/mesh/mesh_{catchment}.hdf5", location="./mesh"
     )
 
     model.mysetup.setup_file = "setup_local_gr4_dt3600.yaml"
@@ -239,32 +302,50 @@ def optimize_smash_model(
     new_start_time = (
         datetime.datetime.fromisoformat(start_time)
         - datetime.timedelta(days=warmup_time)
-    ).strftime("%Y-%d-%m %H:%M")
+    ).strftime("%Y-%m-%d %H:%M")
 
     new_bounds = {}
     for p in scenario[scenario_key]["control_vector"]:
         new_bounds.update({p: bounds[p]})
 
-    optimize_options = {
-        "parameters": scenario[scenario_key]["control_vector"],
-        "bounds": new_bounds,
-        "termination_crit": {
-            "maxiter": 30,
-            "factr": 1e6,
-        },
-    }
+    # optimize_options = {
+    #     "parameters": scenario[scenario_key]["control_vector"],
+    #     "bounds": new_bounds,
+    #     "termination_crit": {
+    #         "maxiter": 30,
+    #         "factr": 1e6,
+    #     },
+    # }
 
-    cost_options = {
-        "gauge": "dws",
-        "end_warmup": start_time,
-    }
-    model.optimize(
-        start_time=new_start_time,
-        end_time=end_time,
-        mapping=scenario[scenario_key]["mapping"],
-        optimize_options=optimize_options,
-        cost_options=cost_options,
+    # cost_options = {
+    #     "gauge": "dws",
+    #     "end_warmup": start_time,
+    # }
+    # model.optimize(
+    #     start_time=new_start_time,
+    #     end_time=end_time,
+    #     mapping=scenario[scenario_key]["mapping"],
+    #     optimize_options=optimize_options,
+    #     cost_options=cost_options,
+    # )
+    setup = model.mysetup.setup.copy()
+    setup["start_time"] = new_start_time
+    model_optimize = smash.Model(setup, model.mymesh.mesh)
+    model_optimize.rr_parameters = (
+        model.mysmashmodel.smash.rr_parameters.copy()
     )
+
+    model_optimize = gamma.smashplug.calibration_uniform_smash(
+        model_optimize,
+        control=["cp", "ct", "llr"],
+        bounds=bounds,
+        states_init=True,
+        routing_memory_init=False,
+        warmup=warmup_time,
+        maxiter=50,
+    )
+
+    model.optimize_model.smash = model_optimize.copy()
 
     # optimized_smash_parameters = model.optimize_model.rr_parameters.copy()
 
@@ -357,7 +438,15 @@ def optimize_smash_gamma_model(
         ]
     )
 
+    # model.mysmashmodel.smash.set_rr_initial_states("hp", 0.2)
+    # model.mysmashmodel.smash.set_rr_initial_states("ht", 0.2)
+    # model_gamma.routing_memory.remainder_init = 0.01
+    # model_gamma.routing_memory.state_init = 0.01
+
     gamma.smashplug.RunCoupledModel(model.mysmashmodel.smash, model_gamma)
+
+    # model.myplot.plot_hydrograph()
+
     # get observed discharges:
     GammaGriddedObservation = gamma.smashplug.SmashDataVectorsToGrid(
         model.mysmashmodel.smash.response_data.q,
@@ -378,10 +467,20 @@ def optimize_smash_gamma_model(
             model_gamma,
             control_parameters_list=scenario[scenario_key]["control_vector"],
             bounds=new_bounds,
-            maxiter=10,
-            optim_type="uniform",
+            maxiter=50,
+            mapping="uniform",
         )
     )
+
+    # BestControlVector, optimized_smash_model, optimized_gamma_model = (
+    #     gamma.smashplug.sbs_optimize(
+    #         model.mysmashmodel.smash,
+    #         model_gamma,
+    #         control_parameters_list=scenario[scenario_key]["control_vector"],
+    #         bounds=new_bounds,
+    #         maxiter=10,
+    #     )
+    # )
 
     model.mysmashmodel.smash = optimized_smash_model.copy()
     model.forward_run()  # no need to warmup (warmup period included)
