@@ -235,10 +235,28 @@ class Model(object):
         update_sc = False
         for key, value in options.items():
             if key == "hc":
-                self.routing_parameters.hc = value
+                if (
+                    np.min(value)
+                    >= float(self.routing_setup.hc_bnd[0]) - 10e-6
+                    and np.max(value)
+                    <= float(self.routing_setup.hc_bnd[1]) + 10e-6
+                ):
+                    self.routing_parameters.hc = value
+                else:
+                    raise ValueError(
+                        f"Invalid value for hc parameter. [{np.min(value)},{np.max(value)}] is not included in the validity domain of the parameters [{self.routing_setup.hc_bnd}]"
+                    )
             elif key == "sc":
-                update_sc = True
-                self.routing_parameters.sc = value
+                if (
+                    np.min(value) >= self.routing_setup.sc_bnd[0]
+                    and np.max(value) <= self.routing_setup.sc_bnd[1]
+                ):
+                    update_sc = True
+                    self.routing_parameters.sc = value
+                else:
+                    raise ValueError(
+                        f"Invalid value for sc parameter. [{np.min(value)},{np.max(value)}] is not included in the validity domain of the parameters [{self.routing_setup.sc_bnd}]"
+                    )
             else:
                 raise ValueError(f"Wrong parameter name {key}.")
 

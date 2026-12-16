@@ -28,7 +28,7 @@ module mod_gamma_routing_setup
         real :: mode_discretization_step=0.1 !Discretization of the mode of the Gamma PDF
         real :: spreading_discretization_step=0.1 ! Discretization of the spreading of the Gamma PDF
         real,dimension(2) :: hc_bnd = (/ 0.1, 10. /) !depend on vmin,vmax
-        real,dimension(2) :: sc_bnd = (/ 0.5, 5. /)  !min_spreading=dt/dx, max_spreading=?
+        real,dimension(2) :: sc_bnd = (/ 1.0, 10. /)  !min_spreading=dt/dx, max_spreading=?
         real :: ponderation_regul=0.0 !factor of the regularisation
         real :: ponderation_cost=1.0 !factor of the regularisation
         integer :: pdt_start_optim=1 ! time step number to start the computation of the cost function
@@ -180,8 +180,8 @@ module mod_gamma_routing_setup
         !bounds auto calculation, can be changed after initialisation
         routing_setup%hc_bnd(1)=0.1
         routing_setup%hc_bnd(2)=10.
-        routing_setup%sc_bnd(1)=0.5
-        routing_setup%sc_bnd(2)=5.
+        routing_setup%sc_bnd(1)=routing_setup%dt/1000. !assume dx=1000. ... 
+        routing_setup%sc_bnd(2)=10.
 !~         routing_setup%sc_bnd(2)=routing_setup%dt+300.*sqrt(routing_setup%dt)
 !~         routing_setup%sc_bnd(2)=routing_setup%dt/1000.+0.3*sqrt(routing_setup%dt)
         

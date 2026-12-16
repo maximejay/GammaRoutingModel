@@ -370,15 +370,18 @@ module mod_gamma_routing
         endif
         
         velocity=routing_setup%vmax
-        
+
+        !Condition on v'(qlim)=1 pour eviter des oscillations
+        !if q<qlim : v=(hc_min/hc)*q+?? ou v=qmm ?
+
         if (routing_setup%velocity_computation.eq."qmm") then
-            velocity =  hc * &
+            velocity = routing_setup%vmin + hc * &
             &( incoming_discharges * routing_setup%dt * 1000. / &
             &(routing_mesh%cumulated_surface(current_node) * 1000.0**2.) )**0.4
         end if
         
         if (routing_setup%velocity_computation.eq."qm3") then
-            velocity =  hc * incoming_discharges**0.4
+            velocity = routing_setup%vmin + hc * incoming_discharges**0.4
         end if
         
         
@@ -477,14 +480,15 @@ module mod_gamma_routing
         real :: x1,y1,x2,y2
         real :: wx1, wx2,wy1, wy2
         real :: x,y
-        !real :: spreading_new
+        real :: spreading_new
         
         !Avoid chocs by increasing the spreading with the mode: we could calibrate the exponnent instead of the spreading... This works very well, less chocs when v is low (hydro_coef is low too)
-        !spreading_new=spreading+spreading*(mode/900.)**0.5
-        
+        spreading_new=spreading+0.3*(mode)**0.6 !formule empirique calé à partir d'expérience pour différente valeur de sc, vmin et mode. Le choix s'est orienté avec une formulation qui minimise l'augmentation du spreading tout en garantissant pas d'oscillation pour un spreading sous dimensionné (0.5 à la place de sa valeur minimale acceptable de 0.9) et pour des valeur de hc de 0.3 à 5
+        !spreading_new=spreading
+
         x = max(routing_states%tabulated_delay(1), min(mode, routing_states%tabulated_delay(routing_states%nb_mode)))
         y = max(routing_states%tabulated_spreading(1), &
-        &min(spreading, routing_states%tabulated_spreading(routing_states%nb_spreads)))
+        &min(spreading_new, routing_states%tabulated_spreading(routing_states%nb_spreads)))
         
         !search indices for delay x
         ix1=1

@@ -510,7 +510,7 @@ CONTAINS
     REAL, DIMENSION(routing_setup%npdt, routing_mesh%nb_nodes), INTENT(&
 &   INOUT) :: interpolated_inflowsd
 !~         integer :: t, tt, tn, j, npdt, frac_dt
-    INTEGER :: ts, k, l, j, n
+    INTEGER :: ts, k, j, n
     INTRINSIC INT
     INTRINSIC SUM
     IF (routing_setup%npdt_inflows*routing_setup%dt_inflows .LT. &
@@ -524,7 +524,6 @@ CONTAINS
       IF (routing_setup%dt .LT. routing_setup%dt_inflows) THEN
         n = INT(routing_setup%dt_inflows/routing_setup%dt)
         k = 1
-        l = n
         interpolated_inflowsd = 0.0
         DO ts=1,routing_setup%npdt_inflows
           DO j=1,n
@@ -576,7 +575,7 @@ CONTAINS
     REAL, DIMENSION(routing_setup%npdt, routing_mesh%nb_nodes), INTENT(&
 &   INOUT) :: interpolated_inflows
 !~         integer :: t, tt, tn, j, npdt, frac_dt
-    INTEGER :: ts, k, l, j, n
+    INTEGER :: ts, k, j, n
     INTRINSIC INT
     INTRINSIC SUM
     IF (routing_setup%npdt_inflows*routing_setup%dt_inflows .LT. &
@@ -590,7 +589,6 @@ CONTAINS
       IF (routing_setup%dt .LT. routing_setup%dt_inflows) THEN
         n = INT(routing_setup%dt_inflows/routing_setup%dt)
         k = 1
-        l = n
         DO ts=1,routing_setup%npdt_inflows
           DO j=1,n
             interpolated_inflows(k, :) = inflows(ts, :)
@@ -889,13 +887,15 @@ CONTAINS
       incoming_dischargesd = 0.0
     END IF
     velocity = routing_setup%vmax
+!Condition on v'(qlim)=1 pour eviter des oscillations
+!if q<qlim : v=(hc_min/hc)*q+?? ou v=qmm ?
     IF (routing_setup%velocity_computation .EQ. 'qmm') THEN
       temp = routing_mesh%cumulated_surface(current_node)*1000.0**2.
       temp0 = (1000.*routing_setup%dt*incoming_discharges/temp)**0.4
       velocityd = temp0*hcd + hc*0.4*(routing_setup%dt*1000.*(&
 &       incoming_discharges/temp))**(-0.6)*routing_setup%dt*1000.*&
 &       incoming_dischargesd/temp
-      velocity = hc*temp0
+      velocity = routing_setup%vmin + hc*temp0
     ELSE
       velocityd = 0.0
     END IF
@@ -903,7 +903,7 @@ CONTAINS
       temp0 = incoming_discharges**0.4
       velocityd = temp0*hcd + hc*0.4*incoming_discharges**(-0.6)*&
 &       incoming_dischargesd
-      velocity = hc*temp0
+      velocity = routing_setup%vmin + hc*temp0
     END IF
     IF (velocity .LT. routing_setup%vmin) THEN
       velocity = routing_setup%vmin
@@ -932,11 +932,14 @@ CONTAINS
     IF (incoming_discharges .LT. baseflow) incoming_discharges = &
 &       baseflow
     velocity = routing_setup%vmax
-    IF (routing_setup%velocity_computation .EQ. 'qmm') velocity = hc*(&
-&       incoming_discharges*routing_setup%dt*1000./(routing_mesh%&
-&       cumulated_surface(current_node)*1000.0**2.))**0.4
-    IF (routing_setup%velocity_computation .EQ. 'qm3') velocity = hc*&
-&       incoming_discharges**0.4
+!Condition on v'(qlim)=1 pour eviter des oscillations
+!if q<qlim : v=(hc_min/hc)*q+?? ou v=qmm ?
+    IF (routing_setup%velocity_computation .EQ. 'qmm') velocity = &
+&       routing_setup%vmin + hc*(incoming_discharges*routing_setup%dt*&
+&       1000./(routing_mesh%cumulated_surface(current_node)*1000.0**2.))&
+&       **0.4
+    IF (routing_setup%velocity_computation .EQ. 'qm3') velocity = &
+&       routing_setup%vmin + hc*incoming_discharges**0.4
     IF (velocity .LT. routing_setup%vmin) velocity = routing_setup%vmin
     IF (velocity .GT. routing_setup%vmax) velocity = routing_setup%vmax
   END SUBROUTINE COMPUTE_VELOCITY
@@ -1040,6 +1043,8 @@ CONTAINS
     REAL :: wx1d, wx2d, wy1d, wy2d
     REAL :: x, y
     REAL :: xd, yd
+    REAL :: spreading_new
+    REAL :: spreading_newd
     INTRINSIC MIN
     INTRINSIC MAX
     REAL :: y3d
@@ -1048,6 +1053,13 @@ CONTAINS
     INTEGER :: y5
     REAL :: y4
     REAL :: y3
+!Avoid chocs by increasing the spreading with the mode: we could calibrate the exponnent instead of the spreading... This works v
+!ery well, less chocs when v is low (hydro_coef is low too)
+!formule empirique calé à partir d'expérience pour différente valeur de sc, vmin et mode. Le choix s'est orienté avec une fo
+!rmulation qui minimise l'augmentation du spreading tout en garantissant pas d'oscillation pour un spreading sous dimensionné (0
+!.5 à la place de sa valeur minimale acceptable de 0.9) et pour des valeur de hc de 0.3 à 5
+    spreading_newd = spreadingd + 0.3*0.6*mode**(-0.4)*moded
+    spreading_new = spreading + 0.3*mode**0.6
     IF (mode .GT. routing_states%tabulated_delay(routing_states%nb_mode)&
 &   ) THEN
       y3 = routing_states%tabulated_delay(routing_states%nb_mode)
@@ -1063,13 +1075,13 @@ CONTAINS
       x = routing_states%tabulated_delay(1)
       xd = 0.0
     END IF
-    IF (spreading .GT. routing_states%tabulated_spreading(routing_states&
-&       %nb_spreads)) THEN
+    IF (spreading_new .GT. routing_states%tabulated_spreading(&
+&       routing_states%nb_spreads)) THEN
       y4 = routing_states%tabulated_spreading(routing_states%nb_spreads)
       y4d = 0.0
     ELSE
-      y4d = spreadingd
-      y4 = spreading
+      y4d = spreading_newd
+      y4 = spreading_new
     END IF
     IF (routing_states%tabulated_spreading(1) .LT. y4) THEN
       yd = y4d
@@ -1162,12 +1174,19 @@ CONTAINS
     REAL :: x1, y1, x2, y2
     REAL :: wx1, wx2, wy1, wy2
     REAL :: x, y
+    REAL :: spreading_new
     INTRINSIC MIN
     INTRINSIC MAX
     INTEGER :: y6
     INTEGER :: y5
     REAL :: y4
     REAL :: y3
+!Avoid chocs by increasing the spreading with the mode: we could calibrate the exponnent instead of the spreading... This works v
+!ery well, less chocs when v is low (hydro_coef is low too)
+!formule empirique calé à partir d'expérience pour différente valeur de sc, vmin et mode. Le choix s'est orienté avec une fo
+!rmulation qui minimise l'augmentation du spreading tout en garantissant pas d'oscillation pour un spreading sous dimensionné (0
+!.5 à la place de sa valeur minimale acceptable de 0.9) et pour des valeur de hc de 0.3 à 5
+    spreading_new = spreading + 0.3*mode**0.6
     IF (mode .GT. routing_states%tabulated_delay(routing_states%nb_mode)&
 &   ) THEN
       y3 = routing_states%tabulated_delay(routing_states%nb_mode)
@@ -1179,11 +1198,11 @@ CONTAINS
     ELSE
       x = routing_states%tabulated_delay(1)
     END IF
-    IF (spreading .GT. routing_states%tabulated_spreading(routing_states&
-&       %nb_spreads)) THEN
+    IF (spreading_new .GT. routing_states%tabulated_spreading(&
+&       routing_states%nb_spreads)) THEN
       y4 = routing_states%tabulated_spreading(routing_states%nb_spreads)
     ELSE
-      y4 = spreading
+      y4 = spreading_new
     END IF
     IF (routing_states%tabulated_spreading(1) .LT. y4) THEN
       y = y4
