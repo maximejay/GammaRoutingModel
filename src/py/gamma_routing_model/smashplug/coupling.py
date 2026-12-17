@@ -634,7 +634,7 @@ def SmashDataVectorsToGrid(observations, model_gamma, smash_dt):
         k = model_gamma.routing_mesh.gauge_nodes[i] - 1
         position_in_smash = model_gamma.routing_mesh.gauge_name_index[i] - 1
 
-        if (k > 0) and (k <= model_gamma.routing_mesh.nb_nodes):
+        if (k >= 0) and (k <= model_gamma.routing_mesh.nb_nodes):
             # print(f"fitting at obs {pos_observation} for grid {k} from {smash_dt} to {model_gamma.routing_setup.dt}")
             gridded_observation[:, k] = FitDataToNewDt(
                 observations[position_in_smash, :],
@@ -667,7 +667,7 @@ def GriddedDataToSmashVectors(gridded_observation, model_gamma, smash_dt):
         k = model_gamma.routing_mesh.gauge_nodes[i] - 1
         position_in_smash = model_gamma.routing_mesh.gauge_name_index[i] - 1
 
-        if (k > 0) and (k <= model_gamma.routing_mesh.nb_nodes):
+        if (k >= 0) and (k <= model_gamma.routing_mesh.nb_nodes):
 
             observations[position_in_smash, :] = FitDataToNewDt(
                 gridded_observation[:, k],
@@ -2084,7 +2084,16 @@ def calibration_uniform_smash(
         )
         cost = 1.0 - crit[0, 0]
         print(f"At iteration {state['iter']}, J0={cost}")
+
+        if not os.path.exists("minimisation_cost.txt"):
+            with open("minimisation_cost.txt", "a") as f:
+                f.write("Iter Catchment J0\n")
+
+        with open("minimisation_cost.txt", "a") as f:
+            f.write(f"{state["iter"]} " + model.mesh.code[0] + f"{cost}\n")
+
         state.update({"iter": state["iter"] + 1})
+
         return cost
 
     model_smash = model_smash_bck.copy()
