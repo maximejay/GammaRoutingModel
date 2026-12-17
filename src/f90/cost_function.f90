@@ -58,7 +58,7 @@ subroutine cost_function(routing_setup,routing_mesh,routing_parameter,observatio
     numobs=0.
     
     nb_controlled_nodes=size(routing_mesh%controlled_nodes)
-    
+
     select case(trim(routing_setup%criteria))
     case("mse")
         
@@ -111,7 +111,7 @@ subroutine cost_function(routing_setup,routing_mesh,routing_parameter,observatio
         cost=sqrt(cost/numobs)
         
     case("nse")
-        
+
         cost=0.
         do j=1, nb_controlled_nodes
             

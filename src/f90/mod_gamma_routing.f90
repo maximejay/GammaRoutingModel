@@ -481,7 +481,7 @@ module mod_gamma_routing
         real :: wx1, wx2,wy1, wy2
         real :: x,y
         real :: spreading_new
-        
+
         !Avoid chocs by increasing the spreading with the mode: we could calibrate the exponnent instead of the spreading... This works very well, less chocs when v is low (hydro_coef is low too)
         spreading_new=spreading+0.3*(mode)**0.6 !formule empirique calé à partir d'expérience pour différente valeur de sc, vmin et mode. Le choix s'est orienté avec une formulation qui minimise l'augmentation du spreading tout en garantissant pas d'oscillation pour un spreading sous dimensionné (0.5 à la place de sa valeur minimale acceptable de 0.9) et pour des valeur de hc de 0.3 à 5
         !spreading_new=spreading

@@ -2063,9 +2063,7 @@ def calibration_uniform_smash(
     model_smash_bck,
     control=["cp", "ct", "llr"],
     bounds=None,
-    states_init=True,
-    routing_memory_init=False,
-    warmup=None,
+    warmup=0,
     maxiter=10,
 ):
 
