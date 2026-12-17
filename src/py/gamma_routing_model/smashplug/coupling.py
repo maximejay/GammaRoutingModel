@@ -2090,7 +2090,7 @@ def calibration_uniform_smash(
                 f.write("Iter Catchment J0\n")
 
         with open("minimisation_cost.txt", "a") as f:
-            f.write(f"{state['iter']} " + model.mesh.code[0] + f"{cost}\n")
+            f.write(f"{state['iter']} " + model.mesh.code[0] + f" {cost}\n")
 
         state.update({"iter": state["iter"] + 1})
 
